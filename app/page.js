@@ -21,7 +21,7 @@ import {
   formatDuration,
   formatNaira,
   estimateLiveConsumption,
-  estimateLiveBalance,
+  applyLiveRechargeSegments,
   estimateTimeToDepletion,
 } from '../lib/calculations.js';
 import {
@@ -99,7 +99,21 @@ export default function Dashboard() {
       ).padStart(2, '0')}`;
       const todayStartMs = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate()).getTime();
       const usageBeforeToday = usageRecords.filter((u) => !u.usage_date || u.usage_date < todayStr);
-      const baseBalResult = estimateBalance(recharges, usageBeforeToday, latestMeterReading);
+      // Today's recharges enter the live balance only from the moment
+      // they were recorded, so the base excludes them and the tick
+      // applies them in time order. Legacy rows without recorded_at
+      // count from midnight, as before.
+      const cutoff = latestMeterReading?.reading_date || null;
+      const todayRecharges = recharges
+        .filter((r) => r.recharge_date === todayStr && (!cutoff || r.recharge_date > cutoff))
+        .map((r) => ({
+          units: Number(r.units_kwh) || 0,
+          atMs: r.recorded_at ? new Date(r.recorded_at).getTime() : todayStartMs,
+        }))
+        .filter((r) => !isNaN(r.atMs))
+        .sort((a, b) => a.atMs - b.atMs);
+      const rechargesBeforeToday = recharges.filter((r) => r.recharge_date !== todayStr);
+      const baseBalResult = estimateBalance(rechargesBeforeToday, usageBeforeToday, latestMeterReading);
 
       // 2. Estimated Load of ON appliances (Eq 3.3)
       const loadKw = estimateLoad(appliances);
@@ -150,6 +164,7 @@ export default function Dashboard() {
         balance: balResult.balance,
         balanceDate: balResult.asAtDate,
         baseBalance: baseBalResult.balance,
+        todayRecharges,
         stateEvents,
         todayStartMs,
         todayStr,
@@ -216,6 +231,27 @@ export default function Dashboard() {
     return () => document.removeEventListener('keydown', onKey);
   }, [alertModal]);
 
+  // Live balance with today's recharges applied at their recorded
+  // times: consumption before a recharge floors the old balance at
+  // zero and never eats into units bought later.
+  const computeLiveBalance = (d, atMs) => {
+    const points = (d.todayRecharges || []).filter((r) => r.atMs <= atMs);
+    const segments = [];
+    let from = d.todayStartMs;
+    for (const r of points) {
+      segments.push({
+        consumptionKwh: estimateLiveConsumption(d.appliances, d.stateEvents, from, r.atMs).totalKwh,
+        rechargeUnits: r.units,
+      });
+      from = Math.max(from, r.atMs);
+    }
+    segments.push({
+      consumptionKwh: estimateLiveConsumption(d.appliances, d.stateEvents, from, atMs).totalKwh,
+      rechargeUnits: 0,
+    });
+    return applyLiveRechargeSegments(d.baseBalance, segments);
+  };
+
   // Live alert reporting: when the live status changes, tell the server so
   // it can email the caretaker (once per episode and level; a return to
   // Normal re-arms). The server holds the marker, so this ref only avoids
@@ -223,13 +259,7 @@ export default function Dashboard() {
   const reportedLiveStatusRef = useRef(null);
   useEffect(() => {
     if (!data) return;
-    const consumption = estimateLiveConsumption(
-      data.appliances,
-      data.stateEvents,
-      data.todayStartMs,
-      nowMs
-    );
-    const balance = estimateLiveBalance(data.baseBalance, consumption.totalKwh);
+    const balance = computeLiveBalance(data, nowMs);
     const duration = estimateDuration(balance, data.averageEnergy);
     const status = alertStatus(balance, duration, data.settings?.alert_days || 3);
     if (status === reportedLiveStatusRef.current) return;
@@ -276,7 +306,7 @@ export default function Dashboard() {
     data.todayStartMs,
     nowMs
   );
-  const liveBalance = estimateLiveBalance(data.baseBalance, liveConsumption.totalKwh);
+  const liveBalance = computeLiveBalance(data, nowMs);
   const depleted = liveBalance <= 0;
   const liveDuration = estimateDuration(liveBalance, data.averageEnergy);
   const liveStatus = alertStatus(liveBalance, liveDuration, data.settings?.alert_days || 3);

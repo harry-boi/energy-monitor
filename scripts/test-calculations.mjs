@@ -21,6 +21,7 @@ import {
   onHoursInWindow,
   estimateLiveConsumption,
   estimateLiveBalance,
+  applyLiveRechargeSegments,
   estimateTimeToDepletion,
 } from '../lib/calculations.js';
 
@@ -43,7 +44,7 @@ const dailyHistory = [
 ];
 
 let passedCount = 0;
-let totalCount = 21;
+let totalCount = 22;
 const results = [];
 
 function assert(testNo, name, expected, actual, condition) {
@@ -272,6 +273,21 @@ assert(
   '92 hrs at 0.75 kW; null when nothing is ON',
   `${ttd.hoursRemaining} hrs; null-case hours=${ttdOff.hoursRemaining}`,
   ttd.hoursRemaining === 92 && ttdOff.hoursRemaining === null && ttdOff.depletionTimestamp === null
+);
+
+// Test 22: Recharge recorded today is depleted only after recording.
+// Old balance 15, morning burn 87.6 floors it to 0, recharge 50 at
+// noon, then 7.18 kWh since: balance 42.82, not 0.
+const segBal = applyLiveRechargeSegments(15, [
+  { consumptionKwh: 87.6, rechargeUnits: 50 },
+  { consumptionKwh: 7.18, rechargeUnits: 0 },
+]);
+assert(
+  22,
+  'Today recharge depleted only after recording',
+  'Balance 42.82 kWh',
+  `Balance ${segBal} kWh`,
+  segBal === 42.82
 );
 
 console.log('===============================================================');

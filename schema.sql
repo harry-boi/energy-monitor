@@ -156,3 +156,11 @@ alter table settings add column if not exists last_alert_at    timestamptz;
 -- so the live and recorded mechanisms never interfere.
 alter table settings add column if not exists live_last_alert_level text;
 alter table settings add column if not exists live_last_alert_at    timestamptz;
+
+
+-- 10. RECHARGE RECORDED TIME (Live balance correctness)
+-- A recharge recorded today must only be depleted by consumption after
+-- it was recorded, not by appliance use earlier that day. recorded_at
+-- stamps when the recharge entered the system; the dashboard uses it
+-- as the point where live depletion of the new units begins.
+alter table recharges add column if not exists recorded_at timestamptz;
