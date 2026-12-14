@@ -23,6 +23,7 @@ import {
   estimateLiveConsumption,
   applyLiveRechargeSegments,
   estimateLiveDurationDays,
+  estimateLiveDailyCost,
   estimateTimeToDepletion,
 } from '../lib/calculations.js';
 import {
@@ -129,7 +130,7 @@ export default function Dashboard() {
 
       // 5. Cost per kWh & Estimated Daily Cost (Eq 3.7 & 3.8)
       const kwhCost = latestRecharge ? costPerKwh(latestRecharge.amount_naira, latestRecharge.units_kwh) : 0;
-      const dailyCost = estimatedDailyCost(avgResult.average, kwhCost);
+      const dailyCost = estimateLiveDailyCost(loadKw, avgResult.average, kwhCost);
 
       // 6. Alert Status (Table 3.8)
       const status = alertStatus(balResult.balance, duration, settings.alert_days || 3);
@@ -571,7 +572,9 @@ export default function Dashboard() {
             {formatNaira(data.dailyCost)}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-            at {formatNaira(data.kwhCost)} per kWh
+            {data.loadKw > 0
+              ? `at current load of ${data.loadKw.toFixed(2)} kW, ${formatNaira(data.kwhCost)} per kWh`
+              : `at ${formatNaira(data.kwhCost)} per kWh`}
           </div>
         </div>
       </div>

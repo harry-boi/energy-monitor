@@ -23,6 +23,7 @@ import {
   estimateLiveBalance,
   applyLiveRechargeSegments,
   estimateLiveDurationDays,
+  estimateLiveDailyCost,
   estimateTimeToDepletion,
 } from '../lib/calculations.js';
 
@@ -45,7 +46,7 @@ const dailyHistory = [
 ];
 
 let passedCount = 0;
-let totalCount = 23;
+let totalCount = 24;
 const results = [];
 
 function assert(testNo, name, expected, actual, condition) {
@@ -301,6 +302,17 @@ assert(
   '1.2343 days on load; 6.57 days fallback',
   `${liveDur} days on load; ${liveDurOff} days fallback`,
   liveDur === 1.2343 && liveDurOff === 6.57
+);
+
+// Test 24: Daily cost on current load. 7.18 kW x 24 x 307.69.
+const liveCost = estimateLiveDailyCost(7.18, 0.6, 307.69);
+const liveCostOff = estimateLiveDailyCost(0, 0.6, 307.69);
+assert(
+  24,
+  'Daily cost uses current load, average only when off',
+  '53021.14 on load; 184.61 fallback',
+  `${liveCost} on load; ${liveCostOff} fallback`,
+  liveCost === 53021.14 && liveCostOff === 184.61
 );
 
 console.log('===============================================================');
