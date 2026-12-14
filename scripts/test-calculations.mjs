@@ -22,6 +22,7 @@ import {
   estimateLiveConsumption,
   estimateLiveBalance,
   applyLiveRechargeSegments,
+  estimateLiveDurationDays,
   estimateTimeToDepletion,
 } from '../lib/calculations.js';
 
@@ -44,7 +45,7 @@ const dailyHistory = [
 ];
 
 let passedCount = 0;
-let totalCount = 22;
+let totalCount = 23;
 const results = [];
 
 function assert(testNo, name, expected, actual, condition) {
@@ -288,6 +289,18 @@ assert(
   'Balance 42.82 kWh',
   `Balance ${segBal} kWh`,
   segBal === 42.82
+);
+
+// Test 23: One duration basis. 212.7 kWh at 7.18 kW lasts 1.23 days,
+// not 354 days from a stale 0.60 average. Load off falls back to Eq 3.6.
+const liveDur = estimateLiveDurationDays(212.7, 7.18, 0.6);
+const liveDurOff = estimateLiveDurationDays(96.8, 0, 14.74);
+assert(
+  23,
+  'Live duration uses current load, average only when off',
+  '1.2343 days on load; 6.57 days fallback',
+  `${liveDur} days on load; ${liveDurOff} days fallback`,
+  liveDur === 1.2343 && liveDurOff === 6.57
 );
 
 console.log('===============================================================');

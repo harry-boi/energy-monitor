@@ -22,6 +22,7 @@ import {
   formatNaira,
   estimateLiveConsumption,
   applyLiveRechargeSegments,
+  estimateLiveDurationDays,
   estimateTimeToDepletion,
 } from '../lib/calculations.js';
 import {
@@ -208,17 +209,21 @@ export default function Dashboard() {
   useEffect(() => {
     if (!data || alertModalCheckedRef.current) return;
     alertModalCheckedRef.current = true;
-    if (data.status !== 'Low' && data.status !== 'Critical') return;
+    const liveBal = computeLiveBalance(data, Date.now());
+    const liveDur = estimateLiveDurationDays(liveBal, data.loadKw, data.averageEnergy);
+    const liveStat = alertStatus(liveBal, liveDur, data.settings?.alert_days || 3);
+    if (liveStat !== 'Low' && liveStat !== 'Critical') return;
     try {
       if (sessionStorage.getItem('energyAlertModalShown') === '1') return;
       sessionStorage.setItem('energyAlertModalShown', '1');
     } catch (e) {}
     setAlertModal({
-      status: data.status,
-      balance: data.balance,
-      duration: data.duration,
-      depletionDate: data.depletionDate,
+      status: liveStat,
+      balance: liveBal,
+      duration: liveDur,
+      depletionDate: projectDepletionDate(data.todayStr, liveDur),
       average: data.averageEnergy,
+      loadKw: data.loadKw,
     });
   }, [data]);
 
@@ -260,7 +265,7 @@ export default function Dashboard() {
   useEffect(() => {
     if (!data) return;
     const balance = computeLiveBalance(data, nowMs);
-    const duration = estimateDuration(balance, data.averageEnergy);
+    const duration = estimateLiveDurationDays(balance, data.loadKw, data.averageEnergy);
     const status = alertStatus(balance, duration, data.settings?.alert_days || 3);
     if (status === reportedLiveStatusRef.current) return;
     reportedLiveStatusRef.current = status;
@@ -308,7 +313,7 @@ export default function Dashboard() {
   );
   const liveBalance = computeLiveBalance(data, nowMs);
   const depleted = liveBalance <= 0;
-  const liveDuration = estimateDuration(liveBalance, data.averageEnergy);
+  const liveDuration = estimateLiveDurationDays(liveBalance, data.loadKw, data.averageEnergy);
   const liveStatus = alertStatus(liveBalance, liveDuration, data.settings?.alert_days || 3);
   const liveDepletionDate = projectDepletionDate(data.todayStr, liveDuration);
   const ttd = estimateTimeToDepletion(liveBalance, data.loadKw, nowMs);
@@ -377,8 +382,8 @@ export default function Dashboard() {
                 ) : (
                   <>
                     Goodness Lodge has <strong className="text-slate-900 dark:text-slate-50">{alertModal.balance.toFixed(2)} kWh</strong> left,
-                    about <strong className="text-slate-900 dark:text-slate-50">{alertModal.duration.toFixed(1)} days</strong> at the average of{' '}
-                    {alertModal.average.toFixed(2)} kWh a day. It is projected to run out on{' '}
+                    about <strong className="text-slate-900 dark:text-slate-50">{alertModal.duration.toFixed(1)} days</strong> at the current load of{' '}
+                    {(alertModal.loadKw || 0).toFixed(2)} kW. It is projected to run out on{' '}
                     <strong className="text-slate-900 dark:text-slate-50">{formatDateDisplay(alertModal.depletionDate)}</strong>.
                   </>
                 )}
@@ -451,9 +456,9 @@ export default function Dashboard() {
                 ? 'The energy balance has run out. Recharge immediately.'
                 : 'Less than a day of energy remains. Recharge immediately.')}
             {liveStatus === 'Low' &&
-              `About ${data.duration.toFixed(1)} days of energy left. A recharge should be bought soon.`}
+              `About ${liveDuration.toFixed(1)} days of energy left at the current load. A recharge should be bought soon.`}
             {liveStatus === 'Normal' &&
-              `Energy is expected to last about ${liveDuration.toFixed(1)} days. No recharge is needed yet.`}
+              `Energy is expected to last about ${liveDuration.toFixed(1)} days at the current load. No recharge is needed yet.`}
           </p>
         </div>
       </div>
@@ -524,7 +529,7 @@ export default function Dashboard() {
             {formatDuration(liveDuration)}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-            to projected depletion
+            to projected depletion at current load
           </div>
         </div>
 
@@ -538,7 +543,7 @@ export default function Dashboard() {
             {formatDateDisplay(liveDepletionDate)}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-            based on average of {data.averageEnergy.toFixed(2)} kWh/day
+            {data.loadKw > 0 ? `at current load of ${data.loadKw.toFixed(2)} kW` : `based on average of ${data.averageEnergy.toFixed(2)} kWh/day`}
           </div>
         </div>
 
